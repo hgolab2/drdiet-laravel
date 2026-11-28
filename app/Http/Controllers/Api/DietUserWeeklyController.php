@@ -185,6 +185,7 @@ class DietUserWeeklyController extends Controller
      * @OA\Post(
      *     path="/api/updateWeight",
      *     summary="ویرایش وزن و دریافت اتوماتیک رژیم",
+     *     description="کاربر بدون بیماری (food_type_id=1) رژیم عادی مطابق فرهنگ غذایی خودش را می‌گیرد؛ کاربر دارای بیماری حتماً رژیم مخصوص همان بیماری (food_type_id برنامه = food_type_id کاربر) را می‌گیرد.",
      *     tags={"DietUserWeekly"},
      *     security={{"bearerAuth":{}}},
      *     @OA\RequestBody(
@@ -229,35 +230,55 @@ class DietUserWeeklyController extends Controller
             ->latest('id')
             ->value('weeklyId');
 
-        if($user->food_type_id == 1)
-        {
-            $baseQuery = DietWeekly::from('diet_weekly as dw')
-            ->where('type', 'admin')
-            ->join('diet_weekly_types as dwt', 'dw.id', '=', 'dwt.diet_weekly_id')
-            ->join('diet_weekly_cultures as dwc', 'dw.id', '=', 'dwc.diet_weekly_id')
-            ->where('dwt.type_id', $user->diet_type_id)
-            ->where('dwc.food_culture_id', $user->food_culture);
-        }
-        else
-        {
-            $baseQuery = DietWeekly::from('diet_weekly as dw')
-            ->where('type', 'admin')
-            ->join('diet_weekly_types as dwt', 'dw.id', '=', 'dwt.diet_weekly_id')
-            ->join('diet_weekly_cultures as dwc', 'dw.id', '=', 'dwc.diet_weekly_id')
-            ->where('dwt.type_id', $user->diet_type_id);
+        // بدون بیماری (food_type_id = 1 یا خالی): رژیم عادی مطابق فرهنگ غذایی کاربر.
+        // با بیماری: حتماً رژیم مخصوص همان بیماری (food_type_id برنامه = food_type_id کاربر).
+        $userFoodTypeId = (int) $user->food_type_id;
+        $hasDisease = $userFoodTypeId > 0 && $userFoodTypeId !== FoodType::عادي->value;
+
+        $newQuery = fn () => DietWeekly::from('diet_weekly as dw')
+            ->where('dw.type', 'admin');
+
+        if (!$hasDisease) {
+            $candidateQueries = [
+                $newQuery()
+                    ->where(function ($q) {
+                        $q->where('dw.food_type_id', FoodType::عادي->value)
+                          ->orWhereNull('dw.food_type_id');
+                    })
+                    ->join('diet_weekly_types as dwt', 'dw.id', '=', 'dwt.diet_weekly_id')
+                    ->join('diet_weekly_cultures as dwc', 'dw.id', '=', 'dwc.diet_weekly_id')
+                    ->where('dwt.type_id', $user->diet_type_id)
+                    ->where('dwc.food_culture_id', $user->food_culture),
+            ];
+        } else {
+            $candidateQueries = [
+                // اول برنامه‌ی همین بیماری که با هدف وزنی کاربر هم می‌خواند
+                $newQuery()
+                    ->where('dw.food_type_id', $userFoodTypeId)
+                    ->join('diet_weekly_types as dwt', 'dw.id', '=', 'dwt.diet_weekly_id')
+                    ->where('dwt.type_id', $user->diet_type_id),
+                // وگرنه هر برنامه‌ی تعریف‌شده برای همین بیماری
+                $newQuery()
+                    ->where('dw.food_type_id', $userFoodTypeId),
+            ];
         }
 
         $weekly = null;
-        if ($lastWeeklyId) {
-            $weekly = (clone $baseQuery)
-                ->where('dw.id', '!=', $lastWeeklyId)
-                ->inRandomOrder()
-                ->select('dw.*')->first();
-        }
-        if (!$weekly) {
-            $weekly = (clone $baseQuery)
-                ->inRandomOrder()
-                ->select('dw.*')->first();
+        foreach ($candidateQueries as $baseQuery) {
+            if ($lastWeeklyId) {
+                $weekly = (clone $baseQuery)
+                    ->where('dw.id', '!=', $lastWeeklyId)
+                    ->inRandomOrder()
+                    ->select('dw.*')->first();
+            }
+            if (!$weekly) {
+                $weekly = (clone $baseQuery)
+                    ->inRandomOrder()
+                    ->select('dw.*')->first();
+            }
+            if ($weekly) {
+                break;
+            }
         }
 
         if($weekly != null)
