@@ -37,6 +37,7 @@ class User extends Authenticatable
         'height',
         'weight',
         'wrist_size',
+        'calorie_deficit_percent',
         'pregnancy_week',
         'country_id',
         'state_id',

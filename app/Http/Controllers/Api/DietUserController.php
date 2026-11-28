@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Helpers\CalorieCalculator;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Enums\DailyActivityLevel;
@@ -272,6 +273,7 @@ class DietUserController extends Controller
      *             @OA\Property(property="weight", type="float"),
      *             @OA\Property(property="target_weight", type="float"),
      *             @OA\Property(property="wrist_size", type="integer"),
+     *             @OA\Property(property="calorie_deficit_percent", type="number", nullable=true, example=25, description="درصد کسر کالری اختصاصی کاربر (فقط super_admin)؛ خالی = مقدار تنظیمات calorie_deficit_percent یا ۲۵"),
      *             @OA\Property(property="pregnancy_week", type="integer"),
      *             @OA\Property(property="country_id", type="integer"),
      *             @OA\Property(property="state_id", type="integer"),
@@ -337,6 +339,7 @@ class DietUserController extends Controller
             'weight' => 'nullable|numeric',
             'target_weight' => 'nullable|numeric',
             'wrist_size' => 'nullable|integer',
+            'calorie_deficit_percent' => 'nullable|numeric|min:0|max:90',
             'pregnancy_week' => 'nullable|integer|min:0|max:' . User::MAX_PREGNANCY_WEEK,
             'country_id' => 'nullable|integer',
             'state_id' => 'nullable|integer',
@@ -354,6 +357,11 @@ class DietUserController extends Controller
             'roles' => 'nullable|array',
             'roles.*' => 'integer|exists:roles,id',
         ]);
+
+        // درصد کسر کالری اختصاصی را فقط مدیر کل تغییر می‌دهد
+        if (array_key_exists('calorie_deficit_percent', $validated) && !Auth::user()->hasRole('super_admin')) {
+            unset($validated['calorie_deficit_percent']);
+        }
 
         if (isset($validated['password'])) {
             $validated['password'] = Hash::make($validated['password']);
@@ -1262,6 +1270,8 @@ class DietUserController extends Controller
             'weight' => $item->weight,
             'weight' => $item->target_weight,
             'wrist_size' => $item->wrist_size,
+            'calorie_deficit_percent' => $item->calorie_deficit_percent,
+            'default_calorie_deficit_percent' => CalorieCalculator::settingDeficitPercent(),
             'pregnancy_week' => $item->pregnancy_week,
             'country_id' => $item->country_id,
             'state_id' => $item->state_id,

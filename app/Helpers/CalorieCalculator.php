@@ -5,9 +5,11 @@ namespace App\Helpers;
 use App\Enums\DailyActivityLevel;
 use App\Enums\DietType;
 use App\Enums\FoodType;
+use App\Models\SiteSetting;
 use App\Models\User;
 use Carbon\Carbon;
 use InvalidArgumentException;
+use Throwable;
 
 class CalorieCalculator
 {
@@ -16,6 +18,15 @@ class CalorieCalculator
 
     // کالری اضافه دوران شیردهی
     const BREASTFEEDING_EXTRA = 400;
+
+    // درصد پیش‌فرض کسر کالری رژیم‌های کاهش وزن (اگر نه کاربر و نه تنظیمات مقدار نداشته باشند)
+    const DEFAULT_DEFICIT_PERCENT = 25;
+
+    // کلید تنظیمات (جدول settings) برای درصد کسر کالری عمومی
+    const DEFICIT_SETTING_KEY = 'calorie_deficit_percent';
+
+    // درصد کسر کالری خوانده‌شده از تنظیمات در همین درخواست
+    private static ?float $settingDeficitPercent = null;
 
     /**
      * کالری هدف روزانه کاربر (BMR → TDEE → بارداری/شیردهی → استخوان‌بندی → کسر/مازاد → حد ایمنی).
@@ -87,7 +98,7 @@ class CalorieCalculator
             $isMotherFoodType,
             $pregnancyWeek > 0
                 => $tdee,
-            default => $tdee * (1 - self::deficit($weight, $height)),
+            default => $tdee * (1 - self::deficit($user)),
         };
 
         // ۶- حد ایمنی سلامت
@@ -113,17 +124,45 @@ class CalorieCalculator
         return 1.0;
     }
 
-    private static function deficit(float $weight, float $height): float
+    /**
+     * کسر کالری (کسری از ۱): اول مقدار اختصاصی کاربر، بعد تنظیمات مدیر، در غیر این صورت ۲۵٪.
+     */
+    private static function deficit(User $user): float
     {
-        //$bmi = $weight / (($height / 100) ** 2);
+        $percent = self::validPercent($user->calorie_deficit_percent ?? null)
+            ?? self::settingDeficitPercent();
 
-        /*if ($bmi >= 30) {
-            return 0.40;
+        return $percent / 100;
+    }
+
+    /**
+     * درصد کسر کالری عمومی از تنظیمات (کلید calorie_deficit_percent) یا ۲۵٪.
+     */
+    public static function settingDeficitPercent(): float
+    {
+        if (self::$settingDeficitPercent === null) {
+            try {
+                $value = SiteSetting::query()->where('key', self::DEFICIT_SETTING_KEY)->value('value');
+                $value = is_string($value) ? json_decode($value, true) ?? $value : $value;
+            } catch (Throwable) {
+                $value = null;
+            }
+            self::$settingDeficitPercent = self::validPercent($value) ?? (float) self::DEFAULT_DEFICIT_PERCENT;
         }
-        if ($bmi >= 25) {
-            return 0.35;
-        }*/
 
-        return 0.25;
+        return self::$settingDeficitPercent;
+    }
+
+    private static function validPercent($value): ?float
+    {
+        if (is_array($value)) {
+            $value = $value['value'] ?? null;
+        }
+        if ($value === null || $value === '' || !is_numeric($value)) {
+            return null;
+        }
+        $value = (float) $value;
+
+        return ($value >= 0 && $value < 100) ? $value : null;
     }
 }
