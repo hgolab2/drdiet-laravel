@@ -115,14 +115,14 @@ class CalorieCalculator
 
     private static function deficit(float $weight, float $height): float
     {
-        $bmi = $weight / (($height / 100) ** 2);
+        //$bmi = $weight / (($height / 100) ** 2);
 
-        if ($bmi >= 30) {
+        /*if ($bmi >= 30) {
             return 0.40;
         }
         if ($bmi >= 25) {
             return 0.35;
-        }
+        }*/
 
         return 0.25;
     }
