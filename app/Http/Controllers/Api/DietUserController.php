@@ -363,6 +363,17 @@ class DietUserController extends Controller
             unset($validated['calorie_deficit_percent']);
         }
 
+        // سرور migration خودکار ندارد: اگر ستون هنوز ساخته نشده، همان migration را یک‌بار اجرا می‌کنیم
+        if (array_key_exists('calorie_deficit_percent', $validated)) {
+            try {
+                (require database_path('migrations/2026_11_28_120000_add_calorie_deficit_percent_to_diet_users_table.php'))->up();
+            } catch (\Throwable $e) {
+                report($e);
+                // ویرایش کاربر نباید به خاطر نبود ستون خطا بدهد
+                unset($validated['calorie_deficit_percent']);
+            }
+        }
+
         if (isset($validated['password'])) {
             $validated['password'] = Hash::make($validated['password']);
         }
